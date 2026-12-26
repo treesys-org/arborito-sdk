@@ -15,13 +15,26 @@ from .cli_emoji import BRANCH_CHIP, COMPOSED_TREE
 from .cli_session import CliSession
 
 
-def _resolve_ref(rows: list[dict[str, Any]], ref: Optional[str]) -> dict[str, Any]:
+def _resolve_ref(
+    rows: list[dict[str, Any]],
+    ref: Optional[str],
+    *,
+    kind: str = "branch",
+) -> dict[str, Any]:
+    noun = "tree" if kind == "tree" else "branch"
+    empty = (
+        "No trees. tree import file.arborito"
+        if noun == "tree"
+        else "No branches. branch add CODE | branch import file.arborito | branch new"
+    )
+    if not rows:
+        raise click.ClickException(empty)
     if not ref:
         if len(rows) == 1:
             return rows[0]
         names = ", ".join(f'"{e.get("name")}"' for e in rows[:8])
         raise click.ClickException(
-            f"Specify a name: branch open \"Course Name\"\n"
+            f'Specify a name: {noun} open "Name"\n'
             f"Available: {names}" + (" …" if len(rows) > 8 else "")
         )
     ref = ref.strip().strip('"').strip("'")
@@ -30,17 +43,32 @@ def _resolve_ref(rows: list[dict[str, Any]], ref: Optional[str]) -> dict[str, An
         if 1 <= n <= len(rows):
             return rows[n - 1]
     ref_fold = ref.casefold()
-    matches = [
+    exact = [
         e
         for e in rows
         if ref_fold == str(e.get("name") or "").casefold()
         or ref_fold == str(e.get("id") or "").casefold()
-        or ref_fold in str(e.get("name") or "").casefold()
+    ]
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        names = ", ".join(
+            f'"{m.get("name")}" ({m.get("id")})' if m.get("id") else f'"{m.get("name")}"'
+            for m in exact
+        )
+        raise click.ClickException(f"Ambiguous name. Matches: {names}")
+    matches = [
+        e
+        for e in rows
+        if ref_fold in str(e.get("name") or "").casefold()
     ]
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
-        names = ", ".join(f'"{m.get("name")}"' for m in matches)
+        names = ", ".join(
+            f'"{m.get("name")}" ({m.get("id")})' if m.get("id") else f'"{m.get("name")}"'
+            for m in matches
+        )
         raise click.ClickException(f"Ambiguous name. Matches: {names}")
     raise click.ClickException(f"Not found: {ref}")
 
@@ -76,7 +104,7 @@ def list_trees(sess: CliSession, *, as_json: bool = False) -> None:
 def open_branch(sess: CliSession, ref: Optional[str] = None) -> dict[str, Any]:
     from .cli_focus import clear_nav_focus
 
-    entry = _resolve_ref(sess.list_branches(), ref)
+    entry = _resolve_ref(sess.list_branches(), ref, kind="branch")
     clear_nav_focus(sess)
     sess.set_focus(source=str(entry.get("source") or ""), tree_name=str(entry.get("name") or ""))
     sess.focus.pop("study_source", None)
@@ -92,7 +120,7 @@ def open_branch(sess: CliSession, ref: Optional[str] = None) -> dict[str, Any]:
 def open_tree(sess: CliSession, ref: Optional[str] = None) -> dict[str, Any]:
     from .cli_focus import clear_nav_focus
 
-    entry = _resolve_ref(sess.list_trees(), ref)
+    entry = _resolve_ref(sess.list_trees(), ref, kind="tree")
     clear_nav_focus(sess)
     sess.set_focus(source=str(entry.get("source") or ""), tree_name=str(entry.get("name") or ""))
     fb = str(entry.get("first_branch") or "").strip()
@@ -154,7 +182,7 @@ def branch_import(sess: CliSession, path: str) -> None:
         raise click.ClickException(f"Expected a .arborito file: {path}")
     kind = import_kind(p)
     if kind == "composed-tree":
-        raise click.ClickException('Composed tree archive — use: tree import "file.arborito"')
+        raise click.ClickException('Composed tree archive. Use: tree import "file.arborito"')
     from .client import Arborito
 
     api = Arborito.from_arborito(p, lang=sess.lang, username="cli", avatar="🌳")
@@ -182,7 +210,7 @@ def tree_import(sess: CliSession, path: str) -> None:
         raise click.ClickException(f"Expected a .arborito file: {path}")
     kind = import_kind(p)
     if kind != "composed-tree":
-        raise click.ClickException('Not a composed tree — use: branch import "file.arborito"')
+        raise click.ClickException('Not a composed tree. Use: branch import "file.arborito"')
     from .composed_tree import import_composed_tree
 
     info = import_composed_tree(sess, p)
@@ -208,7 +236,7 @@ def branch_new(sess: CliSession, name: str) -> Path:
 
 def remove_entry(sess: CliSession, kind: str, ref: str) -> dict[str, Any]:
     rows = sess.list_branches() if kind == "branch" else sess.list_trees()
-    entry = _resolve_ref(rows, ref)
+    entry = _resolve_ref(rows, ref, kind=kind)
     key = "branches" if kind == "branch" else "trees"
     kept = [e for e in rows if e.get("id") != entry.get("id")]
     sess._data[key] = kept
@@ -221,7 +249,7 @@ def remove_entry(sess: CliSession, kind: str, ref: str) -> dict[str, Any]:
 
 def export_entry(sess: CliSession, kind: str, ref: str, dest: str) -> Path:
     rows = sess.list_branches() if kind == "branch" else sess.list_trees()
-    entry = _resolve_ref(rows, ref)
+    entry = _resolve_ref(rows, ref, kind=kind)
     src = str(entry.get("source") or "")
     if not src or not Path(src).is_file():
         raise click.ClickException("Export only works for local .arborito files.")
@@ -230,7 +258,7 @@ def export_entry(sess: CliSession, kind: str, ref: str, dest: str) -> Path:
 
 def cp_entry(sess: CliSession, kind: str, ref: str) -> dict[str, Any]:
     rows = sess.list_branches() if kind == "branch" else sess.list_trees()
-    entry = _resolve_ref(rows, ref)
+    entry = _resolve_ref(rows, ref, kind=kind)
     src = str(entry.get("source") or "")
     base_name = f"Copy of {entry.get('name') or 'item'}"
     if kind == "branch":

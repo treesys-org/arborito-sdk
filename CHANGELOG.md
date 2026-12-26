@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7 (2026-12-26)
+
+- **CLI library:** `branch` and `tree` stay the pip commands. Exact names win over copies (`Draft` vs `Copy of Draft`). `tree open` asks for a tree name. Opening a composed tree keeps that tree in focus while you study its first branch.
+- **CLI entry:** `arborito-cli course.arborito` opens the interactive shell again. A composed-tree file imports as a tree. `list` / `read` on a composed-tree path point to `tree import`.
+- **Shell:** `cp`, `fav`, and `memory` work before a branch is open. `tree publish` explains that composed-tree publish is in the Arborito app.
+- **Session:** a new SDK home starts with an empty branch and tree library.
+
 ## 0.2.6 (2026-07-31)
 
 - **Scene AI (dynamic mode):** `ask.from_course` / `fromCourse`, `ask.speak`, `ask.reply`, `ask.check`, and `ask.tutor` (aliases `lesson_action` / `lessonAction`). Narrative adapt uses `speak` / `reply` so story NPCs stay off the study questionnaire path.

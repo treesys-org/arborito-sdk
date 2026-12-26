@@ -11,7 +11,7 @@ pip install -e ".[dev]"
 # optional: full terminal lesson editor (Textual)
 pip install -e ".[tui]"
 arborito-cli --help
-pytest tests/ -q
+pytest test.py -q
 ```
 
 CLI lesson editor: see [`CLI.md`](CLI.md) (`read`, `edit`, `edit --raw`). When changing Quiz V2 authoring, keep `quiz_v2.py` in sync with `arborito/src/features/learning/quiz-v2-schema.js`.

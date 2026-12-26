@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arborito-sdk"
-version = "0.2.6"
+version = "0.2.7"
 description = "Python SDK for Arborito courses: load .arborito archives and Quiz V2 challenges. Not the browser Arcade SDK (window.arborito)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -50,5 +50,4 @@ include = ["arborito_sdk*"]
 license-files = ["LICENSE", "NOTICE"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["tests"]
+python_files = ["test.py"]

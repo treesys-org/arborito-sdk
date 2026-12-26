@@ -371,6 +371,16 @@ class Arborito:
         **kwargs: Any,
     ) -> Arborito:
         """Load an exported ``.arborito`` archive. Defaults to static mode."""
+        from .archive_import import import_kind
+
+        try:
+            kind = import_kind(archive_path)
+        except Exception:
+            kind = "branch"
+        if kind == "composed-tree":
+            raise ValueError(
+                'Composed tree archive. Load an embedded branch, or use: arborito-cli tree import "file.arborito"'
+            )
         course = load_arborito_course(archive_path, lang=lang)
         user = User(username=username, lang=lang.upper(), avatar=avatar)
         api = cls(

@@ -106,7 +106,7 @@ config ai set preset balanced
 ## Test (one line)
 
 ```bash
-cd arborito-sdk && pip install -e ".[dev]" && python -m unittest discover -s tests -q
+cd arborito-sdk && pip install -e ".[dev]" && python -m pytest test.py -q
 ```
 
 ## Out of scope for the CLI

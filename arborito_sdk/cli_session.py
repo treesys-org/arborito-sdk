@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -53,17 +54,17 @@ def trees_cache_dir() -> Path:
 
 
 def load_json(path: Path, default: dict[str, Any]) -> dict[str, Any]:
+    base = copy.deepcopy(default)
     if not path.is_file():
-        return dict(default)
+        return base
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return dict(default)
+        return copy.deepcopy(default)
     if not isinstance(data, dict):
-        return dict(default)
-    out = dict(default)
-    out.update(data)
-    return out
+        return copy.deepcopy(default)
+    base.update(data)
+    return base
 
 
 def save_json(path: Path, data: dict[str, Any]) -> None:

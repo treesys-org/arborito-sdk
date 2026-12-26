@@ -165,6 +165,71 @@ def _sync_course_focus(sess: CliSession, *, source: str, tree_name: str) -> None
     sess.save()
 
 
+def _archive_kind(path: Path) -> str:
+    from .archive_import import import_kind
+
+    try:
+        return import_kind(path)
+    except Exception:
+        return "branch"
+
+
+def _composed_tree_error(path: Path) -> click.ClickException:
+    return click.ClickException(
+        f'Composed tree archive. Use: tree import "{path}"'
+    )
+
+
+def _load_local_branch(
+    sess: CliSession,
+    path: Path,
+    *,
+    sync_focus: bool = True,
+) -> tuple[Arborito, str]:
+    lang = sess.lang
+    if not path.is_file():
+        raise click.ClickException(f"Not found: {path}")
+    if _archive_kind(path) == "composed-tree":
+        raise _composed_tree_error(path)
+    key = _api_cache_key(path=path, lang=lang)
+    hit = _api_cache_get(key)
+    label = path.name
+    if hit:
+        api, cached_label = hit
+        if sync_focus:
+            _sync_course_focus(
+                sess,
+                source=str(path.resolve()),
+                tree_name=api.tree.info().get("name") or cached_label or label,
+            )
+        return api, cached_label
+    try:
+        api = Arborito.from_arborito(path, lang=lang, username="cli", avatar=DEFAULT_AVATAR)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if sync_focus:
+        _sync_course_focus(
+            sess,
+            source=str(path.resolve()),
+            tree_name=api.tree.info().get("name") or label,
+        )
+    _api_cache_put(key, api, label)
+    return api, label
+
+
+def _active_composed_tree(sess: CliSession) -> Optional[dict[str, Any]]:
+    src = str(sess.focus.get("source") or "")
+    if not src:
+        return None
+    for entry in sess.list_trees():
+        if str(entry.get("source") or "") == src:
+            return entry
+    path = Path(src)
+    if path.is_file() and _archive_kind(path) == "composed-tree":
+        return {"source": src, "name": sess.focus.get("tree_name") or path.stem}
+    return None
+
+
 def _load_api(
     sess: CliSession,
     *,
@@ -175,28 +240,7 @@ def _load_api(
 ) -> tuple[Arborito, str]:
     lang = sess.lang
     if path:
-        if not path.is_file():
-            raise click.ClickException(f"Not found: {path}")
-        key = _api_cache_key(path=path, lang=lang)
-        hit = _api_cache_get(key)
-        label = path.name
-        if hit:
-            api, cached_label = hit
-            _sync_course_focus(
-                sess,
-                source=str(path.resolve()),
-                tree_name=api.tree.info().get("name") or cached_label or label,
-            )
-            return api, cached_label
-        api = Arborito.from_arborito(path, lang=lang, username="cli", avatar=DEFAULT_AVATAR)
-        label = path.name
-        _sync_course_focus(
-            sess,
-            source=str(path.resolve()),
-            tree_name=api.tree.info().get("name") or label,
-        )
-        _api_cache_put(key, api, label)
-        return api, label
+        return _load_local_branch(sess, path, sync_focus=True)
     if code:
         key = _api_cache_key(code=code, lang=lang)
         hit = _api_cache_get(key)
@@ -256,11 +300,22 @@ def _load_api(
 
     src = sess.focus.get("source") or ""
     study = str(sess.focus.get("study_source") or "").strip()
+    tree_entry = _active_composed_tree(sess)
     if study and Path(study).is_file():
-        return _load_api(sess, path=Path(study), relays=relays)
+        api, label = _load_local_branch(sess, Path(study), sync_focus=not tree_entry)
+        if tree_entry:
+            return api, str(tree_entry.get("name") or sess.focus.get("tree_name") or label)
+        return api, label
     # Prefer a local archive over a stale nostr_ref left after publish.
     if src and Path(src).is_file():
-        return _load_api(sess, path=Path(src), relays=relays)
+        src_path = Path(src)
+        if _archive_kind(src_path) == "composed-tree":
+            fb = str((tree_entry or {}).get("first_branch") or "").strip()
+            if fb and Path(fb).is_file():
+                api, label = _load_local_branch(sess, Path(fb), sync_focus=False)
+                return api, str((tree_entry or {}).get("name") or sess.focus.get("tree_name") or label)
+            raise _composed_tree_error(src_path)
+        return _load_local_branch(sess, src_path, sync_focus=True)
     if src.startswith("share:"):
         c = src.split(":", 1)[1]
         return _load_api(sess, code=c, relays=relays)
@@ -273,7 +328,17 @@ def _load_api(
     for entry in reversed(sess.list_branches() + sess.list_trees()):
         src2 = entry.get("source") or ""
         if Path(src2).is_file():
-            return _load_api(sess, path=Path(src2), relays=relays)
+            src2_path = Path(src2)
+            if _archive_kind(src2_path) == "composed-tree":
+                fb = str(entry.get("first_branch") or "").strip()
+                if not (fb and Path(fb).is_file()):
+                    continue
+                sess.set_focus(source=src2, tree_name=str(entry.get("name") or ""))
+                sess.focus["study_source"] = fb
+                sess.save()
+                api, label = _load_local_branch(sess, Path(fb), sync_focus=False)
+                return api, str(entry.get("name") or label)
+            return _load_local_branch(sess, src2_path, sync_focus=True)
         if src2.startswith("share:"):
             return _load_api(sess, code=src2.split(":", 1)[1], relays=relays)
         nref2 = entry.get("nostr_ref")
@@ -470,6 +535,7 @@ def branch_group() -> None:
 @pass_session
 @click.option("--json", "as_json", is_flag=True)
 def branch_list(sess: CliSession, as_json: bool) -> None:
+    """List branches in the local library."""
     from .cli_library import list_branches
 
     list_branches(sess, as_json=as_json)
@@ -481,6 +547,7 @@ def branch_list(sess: CliSession, as_json: bool) -> None:
 @click.option("--relay", "relays", multiple=True)
 @pass_session
 def branch_add_cmd(sess: CliSession, code: str, lang: Optional[str], relays: tuple[str, ...]) -> None:
+    """Add a published branch from a share code."""
     if lang:
         sess.lang = lang.upper()
     from .cli_library import branch_add
@@ -494,6 +561,7 @@ def branch_add_cmd(sess: CliSession, code: str, lang: Optional[str], relays: tup
 @click.argument("ref", required=False, default=None)
 @pass_session
 def branch_open_cmd(sess: CliSession, ref: Optional[str]) -> None:
+    """Open a branch by name, id, or list index."""
     from .cli_library import open_branch
 
     e = open_branch(sess, ref)
@@ -505,6 +573,7 @@ def branch_open_cmd(sess: CliSession, ref: Optional[str]) -> None:
 @click.argument("name")
 @pass_session
 def branch_new_cmd(sess: CliSession, name: str) -> None:
+    """Create an empty local branch."""
     from .cli_library import branch_new
 
     out = branch_new(sess, name)
@@ -517,6 +586,7 @@ def branch_new_cmd(sess: CliSession, name: str) -> None:
 @click.argument("ref")
 @pass_session
 def branch_remove_cmd(sess: CliSession, ref: str) -> None:
+    """Remove a branch from the local library."""
     from .cli_library import remove_entry
 
     e = remove_entry(sess, "branch", ref)
@@ -528,6 +598,7 @@ def branch_remove_cmd(sess: CliSession, ref: str) -> None:
 @click.argument("dest", type=click.Path())
 @pass_session
 def branch_export_cmd(sess: CliSession, ref: str, dest: str) -> None:
+    """Export a local branch to a .arborito file."""
     from .cli_library import export_entry
 
     out = export_entry(sess, "branch", ref, dest)
@@ -573,6 +644,7 @@ def branch_publish_cmd(
 @click.option("--lang", default=None, help="Course language (ES, EN, …).")
 @pass_session
 def branch_import_cmd(sess: CliSession, path: str, lang: Optional[str]) -> None:
+    """Import a branch .arborito file into the library."""
     if lang:
         sess.lang = lang.upper()
     from .cli_library import branch_import
@@ -590,6 +662,7 @@ def tree_group() -> None:
 @pass_session
 @click.option("--json", "as_json", is_flag=True)
 def tree_list(sess: CliSession, as_json: bool) -> None:
+    """List composed trees in the local library."""
     from .cli_library import list_trees
 
     list_trees(sess, as_json=as_json)
@@ -599,6 +672,7 @@ def tree_list(sess: CliSession, as_json: bool) -> None:
 @click.argument("ref", required=False, default=None)
 @pass_session
 def tree_open_cmd(sess: CliSession, ref: Optional[str]) -> None:
+    """Open a composed tree by name, id, or list index."""
     from .cli_library import open_tree
 
     e = open_tree(sess, ref)
@@ -610,6 +684,7 @@ def tree_open_cmd(sess: CliSession, ref: Optional[str]) -> None:
 @click.argument("ref")
 @pass_session
 def tree_remove_cmd(sess: CliSession, ref: str) -> None:
+    """Remove a composed tree from the local library."""
     from .cli_library import remove_entry
 
     e = remove_entry(sess, "tree", ref)
@@ -621,6 +696,7 @@ def tree_remove_cmd(sess: CliSession, ref: str) -> None:
 @click.argument("dest", type=click.Path())
 @pass_session
 def tree_export_cmd(sess: CliSession, ref: str, dest: str) -> None:
+    """Export a local composed tree to a .arborito file."""
     from .cli_library import export_entry
 
     out = export_entry(sess, "tree", ref, dest)
@@ -632,20 +708,22 @@ def tree_export_cmd(sess: CliSession, ref: str, dest: str) -> None:
 @click.option("--lang", default=None, help="Course language (ES, EN, …).")
 @pass_session
 def tree_import_cmd(sess: CliSession, path: str, lang: Optional[str]) -> None:
+    """Import a composed-tree .arborito file into the library."""
     if lang:
         sess.lang = lang.upper()
     from .cli_library import tree_import
 
     tree_import(sess, path)
+    _footer(sess)
 
 
 @tree_group.command("publish")
 @click.argument("ref", required=False, default=None)
 @pass_session
 def tree_publish_cmd(sess: CliSession, ref: Optional[str]) -> None:
-    """Publish a composed tree to Nostr."""
+    """Composed-tree publish is available in the Arborito app."""
     raise click.ClickException(
-        "tree publish: use branch publish for single courses. Composed-tree Nostr publish: Arborito app."
+        "Publish a composed tree from the Arborito app. For a single branch, use: branch publish"
     )
 
 
@@ -1208,17 +1286,23 @@ def _repl_from_argv(argv: list[str]) -> Optional[int]:
     path = Path(raw)
     if not path.is_file():
         return None
-    from .cli_repl import run_repl
+    from .cli_library import tree_import
+    from .cli_repl import run_repl, run_repl_from_session
 
-    return run_repl(CliSession(), path)
+    sess = CliSession()
+    if _archive_kind(path) == "composed-tree":
+        tree_import(sess, str(path))
+        return run_repl_from_session(sess)
+    return run_repl(sess, path)
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = list(argv) if argv is not None else None
-    if args is not None:
-        repl_code = _repl_from_argv(args)
-        if repl_code is not None:
-            return repl_code
+    import sys
+
+    args = list(argv) if argv is not None else sys.argv[1:]
+    repl_code = _repl_from_argv(args)
+    if repl_code is not None:
+        return repl_code
     try:
         cli.main(args=args, prog_name="arborito-cli", standalone_mode=True)
         return 0
@@ -1228,3 +1312,6 @@ def main(argv: list[str] | None = None) -> int:
     except ArboritoError as e:
         click.echo(str(e), err=True)
         return 2
+    except ValueError as e:
+        click.echo(str(e), err=True)
+        return 1

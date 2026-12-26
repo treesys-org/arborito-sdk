@@ -39,6 +39,9 @@ _REPL_META = frozenset(
         "config",
         "forest",
         "bosque",
+        "cp",
+        "fav",
+        "memory",
     }
 )
 
@@ -82,6 +85,7 @@ def _known_commands() -> list[str]:
         "fav",
         "session",
         "config",
+        "memory",
         "forest",
         "bosque",
     ]
@@ -444,13 +448,25 @@ def _dispatch(sess: CliSession, ctx: dict[str, Any], line: str) -> bool:
             else:
                 e = remove_entry(sess, "tree", ref)
                 click.echo(f"Removed: {e.get('name')}")
+        elif sub == "publish":
+            click.echo(
+                "Publish a composed tree from the Arborito app. For a single branch, use: branch publish",
+                err=True,
+            )
         else:
             click.echo(f"Unknown tree subcommand: {sub}", err=True)
         return True
     if cmd == "cp" and len(parts) >= 3:
-        from .cli_app import cmd_cp
+        from .cli_library import cp_entry
 
-        cmd_cp.callback(sess, parts[1].lower(), " ".join(parts[2:]).strip())
+        kind = parts[1].lower()
+        ref = " ".join(parts[2:]).strip()
+        if kind not in ("branch", "tree") or not ref:
+            click.echo('Usage: cp branch "Name"  |  cp tree "Name"', err=True)
+            return True
+        e = cp_entry(sess, kind, ref)
+        click.echo(f"Copied: {e.get('name')}")
+        _reload_ctx(sess, ctx, tuple(ctx.get("relays") or ()))
         return True
     if cmd == "fav" and len(parts) >= 2:
         from .cli_ops import run_fav_add, run_fav_go, run_fav_list
@@ -522,10 +538,10 @@ def _dispatch(sess: CliSession, ctx: dict[str, Any], line: str) -> bool:
 
 
 def _repl_banner(sess: CliSession, *, loaded: bool, label: str) -> None:
-    from .cli_emoji import CMD_EMOJI, COMPOSED_TREE
+    from .cli_emoji import BRANCH_CHIP, CMD_EMOJI
 
     if loaded and label:
-        click.echo(f"{COMPOSED_TREE} {label}")
+        click.echo(f"{BRANCH_CHIP} {label}")
     else:
         click.echo(f"{CMD_EMOJI['shell']} Arborito shell (empty)")
         click.echo(f"  {CMD_EMOJI['branch']} branch import")

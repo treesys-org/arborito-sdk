@@ -356,7 +356,9 @@ def run_info(sess: CliSession, api: Arborito, label: str, *, as_json: bool = Fal
     if as_json:
         click.echo(json.dumps(info, ensure_ascii=False))
         return
-    click.echo(f"🌲 {info.get('name') or label}")
+    from .cli_emoji import BRANCH_CHIP
+
+    click.echo(f"{BRANCH_CHIP} {info.get('name') or label}")
     click.echo(f"   lessons: {info.get('lessons')}")
     click.echo(f"   lang: {info.get('lang')}")
     click.echo(f"   ai: {api.getAIMode()}")

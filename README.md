@@ -4,7 +4,7 @@ Build **Pygame games, bots, kiosks, validators, and offline trainers** from any 
 
 > **arborito-games** is only the HTML Arcade catalog (like Flathub). **This repo** is for Python and native apps.
 
-**Version:** 0.2.6
+**Version:** 0.2.7
 
 ## Naming: camelCase vs snake_case
 
@@ -46,7 +46,7 @@ Run `arborito-cli`.
 | Lesson | `read` (enriched), `edit` (TUI / F2 Quiz), `edit --raw`, `games`, `info` |
 | Study | `quiz`, `ask` |
 | Search | `search QUERY`, `search --courses QUERY` |
-| Branches | `branch list`, `branch add CODE`, `branch open "Name"`, `branch import`, `branch new`, `branch publish`, `branch export`, `branch remove` (alias: `forest` / `bosque`) |
+| Branches | `branch list`, `branch add CODE`, `branch open "Name"`, `branch import`, `branch new`, `branch publish`, `branch export`, `branch remove` |
 | Trees | `tree list`, `tree open "Name"`, `tree import`, `tree export`, `tree remove` |
 | Copy | `cp branch "Name"` / `cp tree "Name"` |
 | Favorites | `fav list`, `fav add`, `fav remove` |
@@ -219,7 +219,7 @@ In **static mode**, `grade_answer` only uses local matching (no LLM). Browser ca
 ## Test
 
 ```bash
-cd arborito-sdk && pip install -e ".[dev,nostr]" && python -m unittest discover -s tests -q
+cd arborito-sdk && pip install -e ".[dev,nostr]" && python -m pytest test.py -q
 ```
 
 ## Example
